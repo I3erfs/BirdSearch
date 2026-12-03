@@ -1,2 +1,2 @@
 # BirdSearch
-Aplicativo para registro de aves
+Site para registro de aves
