@@ -1,0 +1,17 @@
+{
+  "name": "birdsearch",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "test:watch": "node --test --watch",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "prisma": "^8.0.0-rc.40",
+    "typescript": "^7.0.2"
+  }
+}
