@@ -4,6 +4,8 @@ export type ModerationStatus = "ATIVO" | "OCULTO_POR_DENUNCIA" | "REMOVIDO";
 
 export type MediaType = "FOTO" | "AUDIO";
 
+export type SuggestionStatus = "PENDENTE" | "ACEITA";
+
 export interface ActorContext {
   readonly userId: string;
   readonly tenantId: string;
@@ -46,4 +48,13 @@ export interface SuggestionReference {
   readonly scientificName: string;
   readonly commonName?: string;
   readonly moderationStatus: ModerationStatus;
+}
+
+export interface Suggestion extends SuggestionReference {
+  readonly authorId: string;
+  readonly rationale: string;
+  readonly status: SuggestionStatus;
+  readonly upvoterIds: readonly string[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
 }
