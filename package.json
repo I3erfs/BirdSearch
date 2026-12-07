@@ -3,18 +3,24 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "test": "node --test",
-    "test:watch": "node --test --watch",
-    "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm test"
-  },
+"scripts": {
+  "dev": "node --watch --env-file=.env src/server.ts",
+  "start": "node --env-file=.env src/server.ts",
+  "db:seed": "node --env-file=.env prisma/seed.ts",
+  "typecheck": "tsc --noEmit",
+  "test": "node --test",
+  "check": "npm run typecheck && npm test"
+},
   "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
     "@types/node": "^26.6.11",
     "prisma": "^6.19.3",
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3"
+    "@prisma/client": "^6.19.3",
+    "express": "^5.3.0",
+    "multer": "^2.5.0"
   }
 }

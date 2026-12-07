@@ -4,7 +4,6 @@ prisma/*.db
 prisma/*.db-journal
 prisma/*.db-wal
 prisma/*.db-shm
-uploads/
 dist/
-
-/src/generated/prisma
+uploads/*
+!uploads/.gitkeep
