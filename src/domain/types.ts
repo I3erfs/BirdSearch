@@ -6,6 +6,13 @@ export type MediaType = "FOTO" | "AUDIO";
 
 export type SuggestionStatus = "PENDENTE" | "ACEITA";
 
+export type ReportTargetType = "OBSERVATION" | "SUGGESTION";
+
+export type NotificationType =
+  | "NOVA_SUGESTAO"
+  | "SUGESTAO_ACEITA"
+  | "CONTEUDO_OCULTO";
+
 export interface ActorContext {
   readonly userId: string;
   readonly tenantId: string;
@@ -57,4 +64,31 @@ export interface Suggestion extends SuggestionReference {
   readonly upvoterIds: readonly string[];
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+export interface ReportRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly targetType: ReportTargetType;
+  readonly targetId: string;
+  readonly reporterId: string;
+  readonly reason: string;
+  readonly createdAt: string;
+}
+
+export interface ModerationOutcome {
+  readonly moderationStatus: ModerationStatus;
+  readonly reportsCount: number;
+  readonly autoHidden: boolean;
+}
+
+export interface Notification {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly recipientId: string;
+  readonly type: NotificationType;
+  readonly referenceId: string;
+  readonly message: string;
+  readonly readAt: string | null;
+  readonly createdAt: string;
 }

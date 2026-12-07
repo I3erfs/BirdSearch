@@ -1,6 +1,7 @@
 export type DomainErrorCode =
   | "TENANT_MISMATCH"
   | "FORBIDDEN_AUTHOR_ONLY"
+  | "FORBIDDEN_RECIPIENT_ONLY"
   | "INVALID_MEDIA"
   | "INVALID_SPECIES"
   | "INVALID_RATIONALE"
@@ -10,7 +11,12 @@ export type DomainErrorCode =
   | "SUGGESTION_NOT_ACTIVE"
   | "SELF_VOTE_FORBIDDEN"
   | "DUPLICATE_VOTE"
-  | "VOTE_NOT_FOUND";
+  | "VOTE_NOT_FOUND"
+  | "INVALID_REPORT_REASON"
+  | "SELF_REPORT_FORBIDDEN"
+  | "DUPLICATE_REPORT"
+  | "TARGET_NOT_ACTIVE"
+  | "INVALID_MODERATION_ACTION";
 
 export class DomainError extends Error {
   public readonly code: DomainErrorCode;
