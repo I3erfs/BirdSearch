@@ -35,7 +35,6 @@ export function createAuthMiddleware(tokenSecret: string) {
 
     req.actor = {
       userId: payload.userId,
-      tenantId: payload.tenantId,
     };
     req.userRole = payload.role;
     next();

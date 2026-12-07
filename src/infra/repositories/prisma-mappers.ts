@@ -1,4 +1,5 @@
 import type {
+  Group as PrismaGroup,
   MediaAttachment as PrismaMedia,
   Notification as PrismaNotification,
   Observation as PrismaObservation,
@@ -7,15 +8,22 @@ import type {
   SuggestionUpvote as PrismaUpvote,
 } from "@prisma/client";
 import type {
+  IdentificationStatus,
   MediaAttachment,
+  MediaType,
+  ModerationStatus,
   Notification,
+  NotificationType,
   Observation,
   ReportRecord,
+  ReportTargetType,
   Suggestion,
+  SuggestionStatus,
 } from "../../domain/types.ts";
 
 export type ObservationWithMedia = PrismaObservation & {
   media: PrismaMedia[];
+  group?: PrismaGroup | null;
 };
 
 export type SuggestionWithUpvotes = PrismaSuggestion & {
@@ -25,7 +33,7 @@ export type SuggestionWithUpvotes = PrismaSuggestion & {
 export function mapMediaToDomain(row: PrismaMedia): MediaAttachment {
   return {
     id: row.id,
-    type: row.type,
+    type: row.type as MediaType,
     url: row.url,
     mimeType: row.mimeType,
   };
@@ -37,13 +45,24 @@ export function mapObservationToDomain(row: ObservationWithMedia): Observation {
 
   return {
     id: row.id,
-    tenantId: row.tenantId,
+    groupId: row.groupId,
+    ...(row.group !== undefined
+      ? {
+          group: row.group
+            ? {
+                id: row.group.id,
+                name: row.group.name,
+                slug: row.group.slug,
+              }
+            : null,
+        }
+      : {}),
     authorId: row.authorId,
     location: row.location,
     notes: row.notes,
     observedAt: row.observedAt.toISOString(),
     media: row.media.map(mapMediaToDomain),
-    identificationStatus: row.identificationStatus,
+    identificationStatus: row.identificationStatus as IdentificationStatus,
     species: hasSpecies
       ? {
           scientificName: row.scientificName!,
@@ -58,7 +77,7 @@ export function mapObservationToDomain(row: ObservationWithMedia): Observation {
           identifiedAt: (row.identifiedAt ?? row.updatedAt).toISOString(),
         }
       : null,
-    moderationStatus: row.moderationStatus,
+    moderationStatus: row.moderationStatus as ModerationStatus,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -68,14 +87,13 @@ export function mapSuggestionToDomain(row: SuggestionWithUpvotes): Suggestion {
   return {
     id: row.id,
     observationId: row.observationId,
-    tenantId: row.tenantId,
     authorId: row.authorId,
     scientificName: row.scientificName,
     ...(row.commonName ? { commonName: row.commonName } : {}),
     rationale: row.rationale,
-    status: row.status,
+    status: row.status as SuggestionStatus,
     upvoterIds: row.upvotes.map((vote) => vote.userId),
-    moderationStatus: row.moderationStatus,
+    moderationStatus: row.moderationStatus as ModerationStatus,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -84,8 +102,7 @@ export function mapSuggestionToDomain(row: SuggestionWithUpvotes): Suggestion {
 export function mapReportToDomain(row: PrismaReport): ReportRecord {
   return {
     id: row.id,
-    tenantId: row.tenantId,
-    targetType: row.targetType,
+    targetType: row.targetType as ReportTargetType,
     targetId: row.targetId,
     reporterId: row.reporterId,
     reason: row.reason,
@@ -96,9 +113,8 @@ export function mapReportToDomain(row: PrismaReport): ReportRecord {
 export function mapNotificationToDomain(row: PrismaNotification): Notification {
   return {
     id: row.id,
-    tenantId: row.tenantId,
     recipientId: row.recipientId,
-    type: row.type,
+    type: row.type as NotificationType,
     referenceId: row.referenceId,
     message: row.message,
     readAt: row.readAt ? row.readAt.toISOString() : null,

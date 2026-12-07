@@ -37,14 +37,6 @@ body {
   font-size: 1.25rem;
 }
 
-.tenant-badge {
-  background: rgba(255, 255, 255, 0.16);
-  padding: 0.25rem 0.65rem;
-  border-radius: 999px;
-  font-size: 0.85rem;
-  margin-left: 0.75rem;
-}
-
 .container {
   max-width: 1080px;
   margin: 1.5rem auto;
@@ -96,6 +88,32 @@ body {
   color: #fff;
 }
 
+.group-pill {
+  display: inline-block;
+  background: #e0f2fe;
+  color: #0369a1;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+}
+
+.group-pill-general {
+  background: #f1f5f9;
+  color: #475569;
+  cursor: default;
+}
+
+.group-banner {
+  background: linear-gradient(135deg, #1f5c3a 0%, #2d7a4f 100%);
+  color: #fff;
+  border-radius: 10px;
+  padding: 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
 button {
   cursor: pointer;
   border: 1px solid var(--border);
@@ -122,12 +140,14 @@ button.danger {
 }
 
 input,
-textarea {
+textarea,
+select {
   width: 100%;
   padding: 0.55rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: 6px;
   font: inherit;
+  background: var(--surface);
   margin-top: 0.25rem;
   margin-bottom: 0.75rem;
 }

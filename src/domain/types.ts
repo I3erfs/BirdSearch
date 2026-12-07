@@ -1,13 +1,13 @@
 export type IdentificationStatus = "DESCONHECIDO" | "NOMEADO";
-
-export type ModerationStatus = "ATIVO" | "OCULTO_POR_DENUNCIA" | "REMOVIDO";
-
-export type MediaType = "FOTO" | "AUDIO";
-
+export type IdentificationSource = "AUTOR_MANUAL" | "SUGESTAO_ACEITA";
+export type ModerationStatus =
+  | "ATIVO"
+  | "OCULTO_POR_DENUNCIA"
+  | "REMOVIDO"
+  | "RESTAURADO";
 export type SuggestionStatus = "PENDENTE" | "ACEITA";
-
+export type MediaType = "FOTO" | "AUDIO";
 export type ReportTargetType = "OBSERVATION" | "SUGGESTION";
-
 export type NotificationType =
   | "NOVA_SUGESTAO"
   | "SUGESTAO_ACEITA"
@@ -15,7 +15,12 @@ export type NotificationType =
 
 export interface ActorContext {
   readonly userId: string;
-  readonly tenantId: string;
+}
+
+export interface GroupSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
 }
 
 export interface MediaAttachment {
@@ -28,14 +33,15 @@ export interface MediaAttachment {
 export interface SpeciesIdentification {
   readonly scientificName: string;
   readonly commonName?: string;
-  readonly source: "AUTOR_MANUAL" | "SUGESTAO_ACEITA";
+  readonly source: IdentificationSource;
   readonly acceptedSuggestionId?: string;
   readonly identifiedAt: string;
 }
 
 export interface Observation {
   readonly id: string;
-  readonly tenantId: string;
+  readonly groupId: string | null;
+  readonly group?: GroupSummary | null;
   readonly authorId: string;
   readonly location: string;
   readonly notes: string;
@@ -48,27 +54,22 @@ export interface Observation {
   readonly updatedAt: string;
 }
 
-export interface SuggestionReference {
+export interface Suggestion {
   readonly id: string;
   readonly observationId: string;
-  readonly tenantId: string;
+  readonly authorId: string;
   readonly scientificName: string;
   readonly commonName?: string;
-  readonly moderationStatus: ModerationStatus;
-}
-
-export interface Suggestion extends SuggestionReference {
-  readonly authorId: string;
   readonly rationale: string;
   readonly status: SuggestionStatus;
   readonly upvoterIds: readonly string[];
+  readonly moderationStatus: ModerationStatus;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
 
 export interface ReportRecord {
   readonly id: string;
-  readonly tenantId: string;
   readonly targetType: ReportTargetType;
   readonly targetId: string;
   readonly reporterId: string;
@@ -78,13 +79,12 @@ export interface ReportRecord {
 
 export interface ModerationOutcome {
   readonly moderationStatus: ModerationStatus;
-  readonly reportsCount: number;
+  readonly reportCount: number;
   readonly autoHidden: boolean;
 }
 
 export interface Notification {
   readonly id: string;
-  readonly tenantId: string;
   readonly recipientId: string;
   readonly type: NotificationType;
   readonly referenceId: string;

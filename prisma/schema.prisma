@@ -7,163 +7,114 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum IdentificationStatus {
-  DESCONHECIDO
-  NOMEADO
-}
-
-enum ModerationStatus {
-  ATIVO
-  OCULTO_POR_DENUNCIA
-  REMOVIDO
-}
-
-enum MediaType {
-  FOTO
-  AUDIO
-}
-
-enum SuggestionStatus {
-  PENDENTE
-  ACEITA
-}
-
-enum ReportTargetType {
-  OBSERVATION
-  SUGGESTION
-}
-
-enum NotificationType {
-  NOVA_SUGESTAO
-  SUGESTAO_ACEITA
-  CONTEUDO_OCULTO
-}
-
-model Tenant {
-  id            String         @id @default(uuid())
-  name          String
-  slug          String         @unique
-  createdAt     DateTime       @default(now())
-  users         User[]
-  observations  Observation[]
-  suggestions   Suggestion[]
-  reports       Report[]
-  notifications Notification[]
+model Group {
+  id           String        @id
+  name         String
+  slug         String        @unique
+  description  String        @default("")
+  createdAt    DateTime      @default(now())
+  observations Observation[]
 }
 
 model User {
-  id            String             @id @default(uuid())
-  tenantId      String
+  id            String             @id
   name          String
   email         String             @unique
   passwordHash  String
   role          String             @default("MEMBRO")
   createdAt     DateTime           @default(now())
-  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   observations  Observation[]
   suggestions   Suggestion[]
   upvotes       SuggestionUpvote[]
   reports       Report[]
   notifications Notification[]
-
-  @@index([tenantId])
 }
 
 model Observation {
-  id                   String               @id @default(uuid())
-  tenantId             String
+  id                   String            @id
+  groupId              String?
   authorId             String
   location             String
-  notes                String               @default("")
+  notes                String            @default("")
   observedAt           DateTime
-  identificationStatus IdentificationStatus @default(DESCONHECIDO)
+  identificationStatus String            @default("DESCONHECIDO")
   scientificName       String?
   commonName           String?
   identificationSource String?
-  acceptedSuggestionId String?              @unique
+  acceptedSuggestionId String?
   identifiedAt         DateTime?
-  moderationStatus     ModerationStatus     @default(ATIVO)
-  createdAt            DateTime             @default(now())
-  updatedAt            DateTime             @updatedAt
-  tenant               Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  author               User                 @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  moderationStatus     String            @default("ATIVO")
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  group                Group?            @relation(fields: [groupId], references: [id])
+  author               User              @relation(fields: [authorId], references: [id])
   media                MediaAttachment[]
   suggestions          Suggestion[]
 
-  @@index([tenantId, moderationStatus, identificationStatus])
-  @@index([tenantId, createdAt])
+  @@index([groupId, moderationStatus, createdAt])
+  @@index([moderationStatus, createdAt])
 }
 
 model MediaAttachment {
-  id            String      @id @default(uuid())
+  id            String      @id
   observationId String
-  type          MediaType
+  type          String
   url           String
   mimeType      String
-  createdAt     DateTime    @default(now())
   observation   Observation @relation(fields: [observationId], references: [id], onDelete: Cascade)
-
-  @@index([observationId])
 }
 
 model Suggestion {
-  id               String             @id @default(uuid())
+  id               String             @id
   observationId    String
-  tenantId         String
   authorId         String
   scientificName   String
   commonName       String?
   rationale        String
-  status           SuggestionStatus   @default(PENDENTE)
-  moderationStatus ModerationStatus   @default(ATIVO)
+  status           String             @default("PENDENTE")
+  moderationStatus String             @default("ATIVO")
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
   observation      Observation        @relation(fields: [observationId], references: [id], onDelete: Cascade)
-  tenant           Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  author           User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  author           User               @relation(fields: [authorId], references: [id])
   upvotes          SuggestionUpvote[]
 
   @@index([observationId, moderationStatus])
-  @@index([tenantId])
 }
 
 model SuggestionUpvote {
-  id           String     @id @default(uuid())
+  id           String     @id
   suggestionId String
   userId       String
   createdAt    DateTime   @default(now())
   suggestion   Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
-  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id])
 
   @@unique([suggestionId, userId])
 }
 
 model Report {
-  id         String           @id @default(uuid())
-  tenantId   String
-  targetType ReportTargetType
+  id         String   @id
+  targetType String
   targetId   String
   reporterId String
   reason     String
-  createdAt  DateTime         @default(now())
-  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  reporter   User             @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  reporter   User     @relation(fields: [reporterId], references: [id])
 
   @@unique([targetType, targetId, reporterId])
-  @@index([tenantId, targetType, targetId])
+  @@index([targetType, targetId])
 }
 
 model Notification {
-  id          String           @id @default(uuid())
-  tenantId    String
+  id          String    @id
   recipientId String
-  type        NotificationType
+  type        String
   referenceId String
   message     String
   readAt      DateTime?
-  createdAt   DateTime         @default(now())
-  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  recipient   User             @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+  recipient   User      @relation(fields: [recipientId], references: [id])
 
-  @@index([tenantId, recipientId, readAt])
+  @@index([recipientId, createdAt])
 }

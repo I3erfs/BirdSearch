@@ -6,23 +6,27 @@ const prisma = new PrismaClient();
 async function main(): Promise<void> {
   const defaultPasswordHash = hashPassword("bird1234");
 
-  const tenantVale = await prisma.tenant.upsert({
+  const groupVale = await prisma.group.upsert({
     where: { slug: "vale-paraiba" },
     update: {},
     create: {
-      id: "tenant-vale-paraiba",
+      id: "group-vale-paraiba",
       name: "Observadores Vale do Paraíba",
       slug: "vale-paraiba",
+      description:
+        "Registros de avifauna da Bacia do Rio Paraíba do Sul, Serra da Mantiqueira e parques urbanos de SJC.",
     },
   });
 
-  const tenantSerra = await prisma.tenant.upsert({
+  const groupSerra = await prisma.group.upsert({
     where: { slug: "serra-orgaos" },
     update: {},
     create: {
-      id: "tenant-serra-orgaos",
+      id: "group-serra-orgaos",
       name: "Observadores Serra dos Órgãos",
       slug: "serra-orgaos",
+      description:
+        "Comunidade dedicada às aves endêmicas da Mata Atlântica de altitude na região serrana.",
     },
   });
 
@@ -31,7 +35,6 @@ async function main(): Promise<void> {
     update: {},
     create: {
       id: "user-bernardo",
-      tenantId: tenantVale.id,
       name: "Bernardo",
       email: "bernardo@birdsearch.local",
       passwordHash: defaultPasswordHash,
@@ -44,7 +47,6 @@ async function main(): Promise<void> {
     update: {},
     create: {
       id: "user-clara",
-      tenantId: tenantVale.id,
       name: "Clara",
       email: "clara@birdsearch.local",
       passwordHash: defaultPasswordHash,
@@ -57,7 +59,6 @@ async function main(): Promise<void> {
     update: {},
     create: {
       id: "user-rafael",
-      tenantId: tenantVale.id,
       name: "Rafael",
       email: "rafael@birdsearch.local",
       passwordHash: defaultPasswordHash,
@@ -65,12 +66,11 @@ async function main(): Promise<void> {
     },
   });
 
-  await prisma.user.upsert({
+  const lucas = await prisma.user.upsert({
     where: { email: "lucas@birdsearch.local" },
     update: {},
     create: {
       id: "user-lucas",
-      tenantId: tenantSerra.id,
       name: "Lucas",
       email: "lucas@birdsearch.local",
       passwordHash: defaultPasswordHash,
@@ -78,12 +78,39 @@ async function main(): Promise<void> {
     },
   });
 
+  // Post aberto no Feed Geral (sem grupo)
+  await prisma.observation.upsert({
+    where: { id: "obs-seed-geral-1" },
+    update: {},
+    create: {
+      id: "obs-seed-geral-1",
+      groupId: null,
+      authorId: rafael.id,
+      location: "Reserva Natural, Litoral Norte - SP",
+      notes: "Ave pousada em fio próximo à mata de restinga.",
+      observedAt: new Date("2026-12-06T08:10:00Z"),
+      identificationStatus: "DESCONHECIDO",
+      moderationStatus: "ATIVO",
+      media: {
+        create: [
+          {
+            id: "media-seed-geral-1",
+            type: "FOTO",
+            url: "https://placehold.co/800x500?text=Feed+Geral+-+Restinga",
+            mimeType: "image/jpeg",
+          },
+        ],
+      },
+    },
+  });
+
+  // Post dentro do grupo Vale do Paraíba
   const obsVicentina = await prisma.observation.upsert({
     where: { id: "obs-seed-1" },
     update: {},
     create: {
       id: "obs-seed-1",
-      tenantId: tenantVale.id,
+      groupId: groupVale.id,
       authorId: bernardo.id,
       location: "Parque Vicentina Aranha, São José dos Campos - SP",
       notes: "Ave vocalizando no topo de uma tipuana logo após o amanhecer.",
@@ -103,19 +130,20 @@ async function main(): Promise<void> {
     },
   });
 
+  // Post dentro do grupo Serra dos Órgãos
   await prisma.observation.upsert({
     where: { id: "obs-seed-2" },
     update: {},
     create: {
       id: "obs-seed-2",
-      tenantId: tenantVale.id,
-      authorId: clara.id,
-      location: "Parque Ribeirão Vermelho, São José dos Campos - SP",
-      notes: "Forrageando próximo ao solo perto da pista de caminhada.",
+      groupId: groupSerra.id,
+      authorId: lucas.id,
+      location: "Trilha Suspensa, Teresópolis - RJ",
+      notes: "Casal observado acompanhando bando misto.",
       observedAt: new Date("2026-12-06T07:15:00Z"),
       identificationStatus: "NOMEADO",
-      scientificName: "Furnarius rufus",
-      commonName: "João-de-barro",
+      scientificName: "Tangara seledon",
+      commonName: "Saíra-sete-cores",
       identificationSource: "AUTOR_MANUAL",
       identifiedAt: new Date("2026-12-06T07:15:00Z"),
       moderationStatus: "ATIVO",
@@ -124,7 +152,7 @@ async function main(): Promise<void> {
           {
             id: "media-seed-2",
             type: "FOTO",
-            url: "https://placehold.co/800x500?text=Furnarius+rufus",
+            url: "https://placehold.co/800x500?text=Tangara+seledon",
             mimeType: "image/jpeg",
           },
         ],
@@ -138,7 +166,6 @@ async function main(): Promise<void> {
     create: {
       id: "sug-seed-1",
       observationId: obsVicentina.id,
-      tenantId: tenantVale.id,
       authorId: clara.id,
       scientificName: "Pitangus sulphuratus",
       commonName: "Bem-te-vi",

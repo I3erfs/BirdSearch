@@ -35,8 +35,7 @@ function getParam(value: string | string[] | undefined): string {
 
 export function createApp(deps: AppDependencies): Express {
   const app = express();
-  const uploadsDir =
-    deps.uploadsDir ?? path.join(process.cwd(), "uploads");
+  const uploadsDir = deps.uploadsDir ?? path.join(process.cwd(), "uploads");
   fs.mkdirSync(uploadsDir, { recursive: true });
 
   const storage = multer.diskStorage({
@@ -54,18 +53,6 @@ export function createApp(deps: AppDependencies): Express {
 
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok", service: "birdsearch-api" });
-  });
-
-  app.get("/api/tenants", async (_req, res, next) => {
-    try {
-      const tenants = await deps.prisma.tenant.findMany({
-        orderBy: { name: "asc" },
-        select: { id: true, name: true, slug: true },
-      });
-      res.json({ tenants });
-    } catch (err) {
-      next(err);
-    }
   });
 
   app.post("/api/auth/login", async (req, res, next) => {
@@ -87,7 +74,6 @@ export function createApp(deps: AppDependencies): Express {
 
       const user = await deps.prisma.user.findUnique({
         where: { email },
-        include: { tenant: true },
       });
 
       if (!user || !verifyPassword(password, user.passwordHash)) {
@@ -99,7 +85,7 @@ export function createApp(deps: AppDependencies): Express {
       }
 
       const token = signAuthToken(
-        { userId: user.id, tenantId: user.tenantId, role: user.role },
+        { userId: user.id, role: user.role },
         deps.tokenSecret
       );
 
@@ -110,47 +96,6 @@ export function createApp(deps: AppDependencies): Express {
           name: user.name,
           email: user.email,
           role: user.role,
-          tenantId: user.tenantId,
-        },
-        tenant: {
-          id: user.tenant.id,
-          name: user.tenant.name,
-          slug: user.tenant.slug,
-        },
-      });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.get("/api/auth/me", requireAuth, async (req: AuthenticatedRequest, res, next) => {
-    try {
-      const actor = req.actor!;
-      const user = await deps.prisma.user.findUnique({
-        where: { id: actor.userId },
-        include: { tenant: true },
-      });
-
-      if (!user) {
-        res.status(404).json({
-          error: "USER_NOT_FOUND",
-          message: "Usuário autenticado não encontrado.",
-        });
-        return;
-      }
-
-      res.json({
-        user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          tenantId: user.tenantId,
-        },
-        tenant: {
-          id: user.tenant.id,
-          name: user.tenant.name,
-          slug: user.tenant.slug,
         },
       });
     } catch (err) {
@@ -159,27 +104,107 @@ export function createApp(deps: AppDependencies): Express {
   });
 
   app.get(
-    "/api/observations",
+    "/api/auth/me",
     requireAuth,
     async (req: AuthenticatedRequest, res, next) => {
       try {
         const actor = req.actor!;
-        const rawStatus = req.query.status;
-        const statusFilter: IdentificationStatus | undefined =
-          rawStatus === "DESCONHECIDO" || rawStatus === "NOMEADO"
-            ? rawStatus
-            : undefined;
+        const user = await deps.prisma.user.findUnique({
+          where: { id: actor.userId },
+        });
 
-        const observations = await deps.observationService.listFeed(
-          actor.tenantId,
-          statusFilter
-        );
-        res.json({ observations });
+        if (!user) {
+          res.status(404).json({
+            error: "USER_NOT_FOUND",
+            message: "Usuário autenticado não encontrado.",
+          });
+          return;
+        }
+
+        res.json({
+          user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+          },
+        });
       } catch (err) {
         next(err);
       }
     }
   );
+
+  // Rotas de Grupos (estilo Subreddit)
+  app.get("/api/groups", requireAuth, async (_req, res, next) => {
+    try {
+      const groups = await deps.observationService.listGroups();
+      res.json({ groups });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/groups", requireAuth, async (req, res, next) => {
+    try {
+      const name = typeof req.body?.name === "string" ? req.body.name : "";
+      const slug =
+        typeof req.body?.slug === "string" ? req.body.slug : undefined;
+      const description =
+        typeof req.body?.description === "string"
+          ? req.body.description
+          : undefined;
+
+      const group = await deps.observationService.createGroup({
+        name,
+        ...(slug ? { slug } : {}),
+        ...(description ? { description } : {}),
+      });
+      res.status(201).json({ group });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get("/api/groups/:slug", requireAuth, async (req, res, next) => {
+    try {
+      const rawStatus = req.query.status;
+      const statusFilter: IdentificationStatus | undefined =
+        rawStatus === "DESCONHECIDO" || rawStatus === "NOMEADO"
+          ? rawStatus
+          : undefined;
+
+      const page = await deps.observationService.getGroupPage(
+        getParam(req.params.slug),
+        statusFilter
+      );
+      res.json(page);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Feed Geral e Observações
+  app.get("/api/observations", requireAuth, async (req, res, next) => {
+    try {
+      const rawStatus = req.query.status;
+      const statusFilter: IdentificationStatus | undefined =
+        rawStatus === "DESCONHECIDO" || rawStatus === "NOMEADO"
+          ? rawStatus
+          : undefined;
+
+      const rawGroupId =
+        typeof req.query.groupId === "string" ? req.query.groupId.trim() : "";
+
+      const observations = await deps.observationService.listFeed({
+        ...(rawGroupId ? { groupId: rawGroupId } : {}),
+        ...(statusFilter ? { statusFilter } : {}),
+      });
+      res.json({ observations });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   app.post(
     "/api/observations",
@@ -196,6 +221,9 @@ export function createApp(deps: AppDependencies): Express {
           typeof req.body?.observedAt === "string"
             ? req.body.observedAt
             : new Date().toISOString();
+        const rawGroupId =
+          typeof req.body?.groupId === "string" ? req.body.groupId.trim() : "";
+        const groupId = rawGroupId.length > 0 ? rawGroupId : null;
 
         const uploadedFiles = Array.isArray(req.files) ? req.files : [];
         let media: { type: MediaType; url: string; mimeType: string }[] = [];
@@ -227,6 +255,7 @@ export function createApp(deps: AppDependencies): Express {
 
         const observation = await deps.observationService.publishObservation({
           actor,
+          groupId,
           location,
           ...(notes !== undefined ? { notes } : {}),
           observedAt,
@@ -248,22 +277,16 @@ export function createApp(deps: AppDependencies): Express {
     }
   );
 
-  app.get(
-    "/api/observations/:id",
-    requireAuth,
-    async (req: AuthenticatedRequest, res, next) => {
-      try {
-        const actor = req.actor!;
-        const details = await deps.observationService.getDetails(
-          getParam(req.params.id),
-          actor
-        );
-        res.json(details);
-      } catch (err) {
-        next(err);
-      }
+  app.get("/api/observations/:id", requireAuth, async (req, res, next) => {
+    try {
+      const details = await deps.observationService.getDetails(
+        getParam(req.params.id)
+      );
+      res.json(details);
+    } catch (err) {
+      next(err);
     }
-  );
+  });
 
   app.patch(
     "/api/observations/:id/identify",

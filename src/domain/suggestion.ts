@@ -1,5 +1,5 @@
 import { DomainError } from "./errors.ts";
-import { assertSameTenant } from "./observation.ts";
+import { isContentVisible } from "./observation.ts";
 import type { ActorContext, Observation, Suggestion } from "./types.ts";
 
 export interface CreateSuggestionInput {
@@ -12,22 +12,11 @@ export interface CreateSuggestionInput {
   readonly now: string;
 }
 
-function assertSuggestionActive(suggestion: Suggestion): void {
-  if (suggestion.moderationStatus !== "ATIVO") {
-    throw new DomainError(
-      "SUGGESTION_NOT_ACTIVE",
-      "A sugestão não está ativa para esta operação."
-    );
-  }
-}
-
 export function createSuggestion(input: CreateSuggestionInput): Suggestion {
-  assertSameTenant(input.actor.tenantId, input.observation.tenantId);
-
-  if (input.observation.moderationStatus !== "ATIVO") {
+  if (!isContentVisible(input.observation.moderationStatus)) {
     throw new DomainError(
       "OBSERVATION_NOT_ACTIVE",
-      "Não é possível sugerir identificação em uma observação oculta ou removida."
+      "Não é possível sugerir espécies em uma observação oculta."
     );
   }
 
@@ -35,7 +24,7 @@ export function createSuggestion(input: CreateSuggestionInput): Suggestion {
   if (!scientificName) {
     throw new DomainError(
       "INVALID_SPECIES",
-      "O nome científico da espécie sugerida é obrigatório."
+      "Informe o nome científico da espécie sugerida."
     );
   }
 
@@ -43,16 +32,14 @@ export function createSuggestion(input: CreateSuggestionInput): Suggestion {
   if (!rationale) {
     throw new DomainError(
       "INVALID_RATIONALE",
-      "Informe uma justificativa visual ou sonora para a sugestão."
+      "Informe uma justificativa para a sugestão."
     );
   }
 
   const commonName = input.commonName?.trim();
-
   return {
     id: input.id,
     observationId: input.observation.id,
-    tenantId: input.observation.tenantId,
     authorId: input.actor.userId,
     scientificName,
     ...(commonName ? { commonName } : {}),
@@ -70,20 +57,22 @@ export function upvoteSuggestion(
   actor: ActorContext,
   now: string
 ): Suggestion {
-  assertSameTenant(actor.tenantId, suggestion.tenantId);
-  assertSuggestionActive(suggestion);
-
-  if (actor.userId === suggestion.authorId) {
+  if (!isContentVisible(suggestion.moderationStatus)) {
     throw new DomainError(
-      "SELF_VOTE_FORBIDDEN",
-      "O autor da sugestão não pode votar na própria proposta."
+      "SUGGESTION_NOT_ACTIVE",
+      "Sugestão indisponível por moderação."
     );
   }
-
+  if (suggestion.authorId === actor.userId) {
+    throw new DomainError(
+      "SELF_VOTE_FORBIDDEN",
+      "Você não pode votar na própria sugestão."
+    );
+  }
   if (suggestion.upvoterIds.includes(actor.userId)) {
     throw new DomainError(
       "DUPLICATE_VOTE",
-      "Este usuário já registrou upvote nesta sugestão."
+      "Você já votou nesta sugestão."
     );
   }
 
@@ -99,13 +88,10 @@ export function removeUpvoteFromSuggestion(
   actor: ActorContext,
   now: string
 ): Suggestion {
-  assertSameTenant(actor.tenantId, suggestion.tenantId);
-  assertSuggestionActive(suggestion);
-
   if (!suggestion.upvoterIds.includes(actor.userId)) {
     throw new DomainError(
       "VOTE_NOT_FOUND",
-      "Nenhum upvote deste usuário foi encontrado nesta sugestão."
+      "Você ainda não votou nesta sugestão."
     );
   }
 
@@ -120,8 +106,6 @@ export function markSuggestionAccepted(
   suggestion: Suggestion,
   now: string
 ): Suggestion {
-  assertSuggestionActive(suggestion);
-
   return {
     ...suggestion,
     status: "ACEITA",
@@ -133,13 +117,6 @@ export function resetSuggestionToPending(
   suggestion: Suggestion,
   now: string
 ): Suggestion {
-  if (suggestion.status !== "ACEITA") {
-    throw new DomainError(
-      "INVALID_STATE_TRANSITION",
-      "Apenas sugestões com status ACEITA podem retornar para PENDENTE."
-    );
-  }
-
   return {
     ...suggestion,
     status: "PENDENTE",
@@ -147,25 +124,19 @@ export function resetSuggestionToPending(
   };
 }
 
-export function getUpvoteCount(suggestion: Suggestion): number {
-  return suggestion.upvoterIds.length;
-}
-
 export function rankSuggestionsByConsensus(
   suggestions: readonly Suggestion[]
 ): Suggestion[] {
   return suggestions
-    .filter((item) => item.moderationStatus === "ATIVO")
+    .filter((s) => isContentVisible(s.moderationStatus))
+    .slice()
     .sort((a, b) => {
       if (a.status !== b.status) {
         return a.status === "ACEITA" ? -1 : 1;
       }
-
-      const voteDiff = b.upvoterIds.length - a.upvoterIds.length;
-      if (voteDiff !== 0) {
-        return voteDiff;
+      if (b.upvoterIds.length !== a.upvoterIds.length) {
+        return b.upvoterIds.length - a.upvoterIds.length;
       }
-
       return a.createdAt.localeCompare(b.createdAt);
     });
 }

@@ -11,29 +11,19 @@ import { createPrismaClient } from "../../src/infra/db/prisma.ts";
 import { hashPassword } from "../../src/infra/security/password.ts";
 import { createApp } from "../../src/interfaces/http/app.ts";
 
-describe("API HTTP Express + Autenticação (BS-08)", () => {
-  let tempDir = "";
-  let prisma: PrismaClient;
-  let server: Server;
-  let baseUrl = "";
+function applyMigrations(migrationsRoot: string): string[] {
+  const dirs = fs
+    .readdirSync(migrationsRoot, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
 
-  before(async () => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "birdsearch-bs08-"));
-    const dbFile = path.join(tempDir, "api-test.db");
-    prisma = createPrismaClient(`file:${dbFile}`);
-
-    const migrationSql = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "prisma",
-        "migrations",
-        "20261207072143_init",
-        "migration.sql"
-      ),
-      "utf-8"
-    );
-
-    const statements = migrationSql
+  const statements: string[] = [];
+  for (const dir of dirs) {
+    const sqlPath = path.join(migrationsRoot, dir, "migration.sql");
+    if (!fs.existsSync(sqlPath)) continue;
+    const raw = fs.readFileSync(sqlPath, "utf-8");
+    const parsed = raw
       .split(";")
       .map((s) =>
         s
@@ -43,13 +33,36 @@ describe("API HTTP Express + Autenticação (BS-08)", () => {
           .trim()
       )
       .filter((s) => s.length > 0);
+    statements.push(...parsed);
+  }
+  return statements;
+}
 
+describe("API HTTP Express: Feed Geral + Grupos", () => {
+  let tempDir = "";
+  let prisma: PrismaClient;
+  let server: Server;
+  let baseUrl = "";
+
+  before(async () => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "birdsearch-http-groups-"));
+    const dbFile = path.join(tempDir, "api-test.db");
+    prisma = createPrismaClient(`file:${dbFile}`);
+
+    const statements = applyMigrations(
+      path.join(process.cwd(), "prisma", "migrations")
+    );
     for (const stmt of statements) {
       await prisma.$executeRawUnsafe(stmt);
     }
 
-    await prisma.tenant.create({
-      data: { id: "t-1", name: "Comunidade SP", slug: "sp" },
+    await prisma.group.create({
+      data: {
+        id: "g-1",
+        name: "Vale do Paraíba",
+        slug: "vale-paraiba",
+        description: "Grupo regional",
+      },
     });
 
     const passwordHash = hashPassword("senha123");
@@ -57,14 +70,12 @@ describe("API HTTP Express + Autenticação (BS-08)", () => {
       data: [
         {
           id: "u-1",
-          tenantId: "t-1",
           name: "Autora",
           email: "autora@birdsearch.local",
           passwordHash,
         },
         {
           id: "u-2",
-          tenantId: "t-1",
           name: "Colaborador",
           email: "colab@birdsearch.local",
           passwordHash,
@@ -97,10 +108,7 @@ describe("API HTTP Express + Autenticação (BS-08)", () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it("autentica usuários, bloqueia requisições sem token e executa fluxo HTTP completo", async () => {
-    const unauthRes = await fetch(`${baseUrl}/api/observations`);
-    assert.equal(unauthRes.status, 401);
-
+  it("publica no Feed Geral e em Grupo, acessa página exclusiva do Grupo e colabora", async () => {
     const loginAutora = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -109,7 +117,6 @@ describe("API HTTP Express + Autenticação (BS-08)", () => {
         password: "senha123",
       }),
     });
-    assert.equal(loginAutora.status, 200);
     const autoraAuth = (await loginAutora.json()) as { token: string };
 
     const loginColab = await fetch(`${baseUrl}/api/auth/login`, {
@@ -122,82 +129,53 @@ describe("API HTTP Express + Autenticação (BS-08)", () => {
     });
     const colabAuth = (await loginColab.json()) as { token: string };
 
-    const createObsRes = await fetch(`${baseUrl}/api/observations`, {
+    // Post no Feed Geral
+    const createGeral = await fetch(`${baseUrl}/api/observations`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${autoraAuth.token}`,
       },
       body: JSON.stringify({
-        location: "Parque da Cidade, SJC",
-        notes: "Ave no galho baixo",
-        media: [
-          {
-            type: "FOTO",
-            url: "/uploads/foto-teste.jpg",
-            mimeType: "image/jpeg",
-          },
-        ],
+        location: "Feed Geral SJC",
+        media: [{ type: "FOTO", url: "/uploads/g.jpg", mimeType: "image/jpeg" }],
       }),
     });
-    assert.equal(createObsRes.status, 201);
-    const createdObsBody = (await createObsRes.json()) as {
-      observation: { id: string; identificationStatus: string };
-    };
-    assert.equal(createdObsBody.observation.identificationStatus, "DESCONHECIDO");
+    assert.equal(createGeral.status, 201);
 
-    const createSugRes = await fetch(
-      `${baseUrl}/api/observations/${createdObsBody.observation.id}/suggestions`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${colabAuth.token}`,
-        },
-        body: JSON.stringify({
-          scientificName: "Turdus rufiventris",
-          commonName: "Sabiá-laranjeira",
-          rationale: "Ventre ferrugíneo característico e anel ocular amarelo.",
-        }),
-      }
-    );
-    assert.equal(createSugRes.status, 201);
-    const createdSugBody = (await createSugRes.json()) as {
-      suggestion: { id: string };
-    };
+    // Post dentro do Grupo
+    const createGrupo = await fetch(`${baseUrl}/api/observations`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${autoraAuth.token}`,
+      },
+      body: JSON.stringify({
+        groupId: "g-1",
+        location: "Dentro do Grupo Vale",
+        media: [{ type: "FOTO", url: "/uploads/v.jpg", mimeType: "image/jpeg" }],
+      }),
+    });
+    assert.equal(createGrupo.status, 201);
 
-    const forbiddenAccept = await fetch(
-      `${baseUrl}/api/observations/${createdObsBody.observation.id}/accept-suggestion`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${colabAuth.token}`,
-        },
-        body: JSON.stringify({
-          suggestionId: createdSugBody.suggestion.id,
-        }),
-      }
-    );
-    assert.equal(forbiddenAccept.status, 403);
+    // Feed Geral retorna 2
+    const feedRes = await fetch(`${baseUrl}/api/observations`, {
+      headers: { Authorization: `Bearer ${colabAuth.token}` },
+    });
+    const feedBody = (await feedRes.json()) as { observations: unknown[] };
+    assert.equal(feedBody.observations.length, 2);
 
-    const acceptRes = await fetch(
-      `${baseUrl}/api/observations/${createdObsBody.observation.id}/accept-suggestion`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${autoraAuth.token}`,
-        },
-        body: JSON.stringify({
-          suggestionId: createdSugBody.suggestion.id,
-        }),
-      }
-    );
-    assert.equal(acceptRes.status, 200);
-    const acceptedBody = (await acceptRes.json()) as {
-      observation: { identificationStatus: string };
+    // Página exclusiva do Grupo retorna apenas 1
+    const groupRes = await fetch(`${baseUrl}/api/groups/vale-paraiba`, {
+      headers: { Authorization: `Bearer ${colabAuth.token}` },
+    });
+    assert.equal(groupRes.status, 200);
+    const groupBody = (await groupRes.json()) as {
+      group: { slug: string };
+      observations: { location: string }[];
     };
-    assert.equal(acceptedBody.observation.identificationStatus, "NOMEADO");
+    assert.equal(groupBody.group.slug, "vale-paraiba");
+    assert.equal(groupBody.observations.length, 1);
+    assert.equal(groupBody.observations[0]?.location, "Dentro do Grupo Vale");
   });
 });

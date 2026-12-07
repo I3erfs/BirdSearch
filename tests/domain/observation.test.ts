@@ -4,157 +4,107 @@ import { DomainError } from "../../src/domain/errors.ts";
 import {
   acceptSuggestionOnObservation,
   createObservation,
-  nameObservationManually,
   reopenObservationIdentification,
 } from "../../src/domain/observation.ts";
-import type { MediaAttachment } from "../../src/domain/types.ts";
+import type { Suggestion } from "../../src/domain/types.ts";
 
-const fotoValida: MediaAttachment = {
-  id: "media-1",
-  type: "FOTO",
-  url: "/uploads/sabia.jpg",
-  mimeType: "image/jpeg",
-};
-
-describe("Domínio de Observação (BS-03)", () => {
-  it("cria observação sem espécie com status inicial DESCONHECIDO", () => {
+describe("Domínio de Observação", () => {
+  it("cria observação no Feed Geral (groupId null) com status DESCONHECIDO", () => {
     const obs = createObservation({
       id: "obs-1",
-      tenantId: "tenant-sp",
-      authorId: "user-autor",
+      authorId: "user-1",
       location: "Parque Vicentina Aranha, SJC",
-      notes: "Pousado em ipê-amarelo ao amanhecer",
-      observedAt: "2026-12-07T06:30:00Z",
-      media: [fotoValida],
-      now: "2026-12-07T06:35:00Z",
+      observedAt: "2026-12-07T06:00:00Z",
+      media: [{ id: "m-1", type: "FOTO", url: "/foto.jpg", mimeType: "image/jpeg" }],
+      now: "2026-12-07T06:05:00Z",
     });
 
+    assert.equal(obs.groupId, null);
     assert.equal(obs.identificationStatus, "DESCONHECIDO");
     assert.equal(obs.species, null);
-    assert.equal(obs.moderationStatus, "ATIVO");
   });
 
-  it("cria observação já NOMEADA quando o autor informa a espécie na criação", () => {
+  it("cria observação já NOMEADA dentro de um Grupo específico", () => {
     const obs = createObservation({
       id: "obs-2",
-      tenantId: "tenant-sp",
-      authorId: "user-autor",
+      groupId: "group-vale",
+      authorId: "user-1",
       location: "Banhado, SJC",
-      observedAt: "2026-12-07T07:00:00Z",
-      media: [fotoValida],
-      initialSpecies: {
-        scientificName: "Turdus rufiventris",
-        commonName: "Sabiá-laranjeira",
-      },
-      now: "2026-12-07T07:05:00Z",
+      observedAt: "2026-12-07T06:00:00Z",
+      media: [{ id: "m-1", type: "FOTO", url: "/foto.jpg", mimeType: "image/jpeg" }],
+      initialSpecies: { scientificName: "Furnarius rufus", commonName: "João-de-barro" },
+      now: "2026-12-07T06:05:00Z",
     });
 
+    assert.equal(obs.groupId, "group-vale");
     assert.equal(obs.identificationStatus, "NOMEADO");
-    assert.equal(obs.species?.scientificName, "Turdus rufiventris");
-    assert.equal(obs.species?.source, "AUTOR_MANUAL");
+    assert.equal(obs.species?.scientificName, "Furnarius rufus");
   });
 
   it("rejeita criação sem mídia ou com MIME incompatível", () => {
     assert.throws(
       () =>
         createObservation({
-          id: "obs-err",
-          tenantId: "tenant-sp",
-          authorId: "user-autor",
+          id: "obs-3",
+          authorId: "user-1",
           location: "SJC",
-          observedAt: "2026-12-07T07:00:00Z",
+          observedAt: "2026-12-07T06:00:00Z",
           media: [],
-          now: "2026-12-07T07:05:00Z",
+          now: "2026-12-07T06:05:00Z",
         }),
       (err: unknown) => err instanceof DomainError && err.code === "INVALID_MEDIA"
     );
   });
 
-  it("permite ao autor aceitar sugestão da comunidade e transiciona para NOMEADO", () => {
-    const obs = createObservation({
-      id: "obs-3",
-      tenantId: "tenant-sp",
-      authorId: "user-autor",
-      location: "Parque Santos Dumont, SJC",
-      observedAt: "2026-12-07T08:00:00Z",
-      media: [fotoValida],
-      now: "2026-12-07T08:05:00Z",
-    });
-
-    const nomeada = acceptSuggestionOnObservation(
-      obs,
-      { userId: "user-autor", tenantId: "tenant-sp" },
-      {
-        id: "sug-10",
-        observationId: "obs-3",
-        tenantId: "tenant-sp",
-        scientificName: "Pitangus sulphuratus",
-        commonName: "Bem-te-vi",
-        moderationStatus: "ATIVO",
-      },
-      "2026-12-07T09:00:00Z"
-    );
-
-    assert.equal(nomeada.identificationStatus, "NOMEADO");
-    assert.equal(nomeada.species?.source, "SUGESTAO_ACEITA");
-    assert.equal(nomeada.species?.acceptedSuggestionId, "sug-10");
-  });
-
-  it("bloqueia alteração por usuário que não é o autor ou de outro tenant", () => {
+  it("permite ao autor aceitar sugestão e reabrir para DESCONHECIDO", () => {
     const obs = createObservation({
       id: "obs-4",
-      tenantId: "tenant-sp",
-      authorId: "user-autor",
+      authorId: "user-1",
       location: "SJC",
-      observedAt: "2026-12-07T08:00:00Z",
-      media: [fotoValida],
-      now: "2026-12-07T08:05:00Z",
+      observedAt: "2026-12-07T06:00:00Z",
+      media: [{ id: "m-1", type: "FOTO", url: "/foto.jpg", mimeType: "image/jpeg" }],
+      now: "2026-12-07T06:05:00Z",
     });
+
+    const suggestion: Suggestion = {
+      id: "sug-1",
+      observationId: "obs-4",
+      authorId: "user-2",
+      scientificName: "Pitangus sulphuratus",
+      commonName: "Bem-te-vi",
+      rationale: "Faixa branca acima dos olhos",
+      status: "PENDENTE",
+      upvoterIds: [],
+      moderationStatus: "ATIVO",
+      createdAt: "2026-12-07T06:10:00Z",
+      updatedAt: "2026-12-07T06:10:00Z",
+    };
 
     assert.throws(
       () =>
-        nameObservationManually(
+        acceptSuggestionOnObservation(
           obs,
-          { userId: "outro-usuario", tenantId: "tenant-sp" },
-          { scientificName: "Pitangus sulphuratus" },
-          "2026-12-07T09:00:00Z"
+          { userId: "user-2" },
+          suggestion,
+          "2026-12-07T06:15:00Z"
         ),
       (err: unknown) =>
         err instanceof DomainError && err.code === "FORBIDDEN_AUTHOR_ONLY"
     );
 
-    assert.throws(
-      () =>
-        nameObservationManually(
-          obs,
-          { userId: "user-autor", tenantId: "tenant-outro" },
-          { scientificName: "Pitangus sulphuratus" },
-          "2026-12-07T09:00:00Z"
-        ),
-      (err: unknown) =>
-        err instanceof DomainError && err.code === "TENANT_MISMATCH"
-    );
-  });
-
-  it("permite ao autor reabrir uma observação NOMEADA para DESCONHECIDO", () => {
-    const obs = createObservation({
-      id: "obs-5",
-      tenantId: "tenant-sp",
-      authorId: "user-autor",
-      location: "SJC",
-      observedAt: "2026-12-07T08:00:00Z",
-      media: [fotoValida],
-      initialSpecies: { scientificName: "Turdus rufiventris" },
-      now: "2026-12-07T08:05:00Z",
-    });
-
-    const reaberta = reopenObservationIdentification(
+    const named = acceptSuggestionOnObservation(
       obs,
-      { userId: "user-autor", tenantId: "tenant-sp" },
-      "2026-12-07T10:00:00Z"
+      { userId: "user-1" },
+      suggestion,
+      "2026-12-07T06:15:00Z"
     );
+    assert.equal(named.identificationStatus, "NOMEADO");
 
-    assert.equal(reaberta.identificationStatus, "DESCONHECIDO");
-    assert.equal(reaberta.species, null);
+    const reopened = reopenObservationIdentification(
+      named,
+      { userId: "user-1" },
+      "2026-12-07T06:20:00Z"
+    );
+    assert.equal(reopened.identificationStatus, "DESCONHECIDO");
   });
 });

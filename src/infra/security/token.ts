@@ -2,7 +2,6 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export interface AuthTokenPayload {
   readonly userId: string;
-  readonly tenantId: string;
   readonly role: string;
   readonly exp: number;
 }
@@ -60,7 +59,6 @@ export function verifyAuthToken(
 
     if (
       typeof parsed.userId !== "string" ||
-      typeof parsed.tenantId !== "string" ||
       typeof parsed.role !== "string" ||
       typeof parsed.exp !== "number"
     ) {

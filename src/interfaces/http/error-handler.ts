@@ -3,7 +3,6 @@ import { ApplicationError } from "../../application/errors.ts";
 import { DomainError, type DomainErrorCode } from "../../domain/errors.ts";
 
 const DOMAIN_ERROR_HTTP_STATUS: Record<DomainErrorCode, number> = {
-  TENANT_MISMATCH: 403,
   FORBIDDEN_AUTHOR_ONLY: 403,
   FORBIDDEN_RECIPIENT_ONLY: 403,
   SELF_VOTE_FORBIDDEN: 403,

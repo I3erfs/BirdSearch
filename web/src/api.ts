@@ -1,7 +1,9 @@
-export interface TenantInfo {
+export interface GroupInfo {
   id: string;
   name: string;
   slug: string;
+  description: string;
+  observationCount: number;
 }
 
 export interface UserInfo {
@@ -9,7 +11,6 @@ export interface UserInfo {
   name: string;
   email: string;
   role: string;
-  tenantId: string;
 }
 
 export interface MediaItem {
@@ -21,7 +22,12 @@ export interface MediaItem {
 
 export interface ObservationItem {
   id: string;
-  tenantId: string;
+  groupId: string | null;
+  group?: {
+    id: string;
+    name: string;
+    slug: string;
+  } | null;
   authorId: string;
   location: string;
   notes: string;
@@ -42,7 +48,6 @@ export interface ObservationItem {
 export interface SuggestionItem {
   id: string;
   observationId: string;
-  tenantId: string;
   authorId: string;
   scientificName: string;
   commonName?: string;
@@ -86,18 +91,42 @@ async function request<T>(
 
 export const api = {
   login(email: string, password: string) {
-    return request<{ token: string; user: UserInfo; tenant: TenantInfo }>(
-      "/api/auth/login",
-      {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      }
-    );
+    return request<{ token: string; user: UserInfo }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
   },
 
   me(token: string) {
-    return request<{ user: UserInfo; tenant: TenantInfo }>(
-      "/api/auth/me",
+    return request<{ user: UserInfo }>("/api/auth/me", {}, token);
+  },
+
+  listGroups(token: string) {
+    return request<{ groups: GroupInfo[] }>("/api/groups", {}, token);
+  },
+
+  createGroup(
+    token: string,
+    payload: { name: string; slug?: string; description?: string }
+  ) {
+    return request<{ group: GroupInfo }>(
+      "/api/groups",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      token
+    );
+  },
+
+  getGroupPage(
+    token: string,
+    slug: string,
+    status?: "DESCONHECIDO" | "NOMEADO"
+  ) {
+    const query = status ? `?status=${status}` : "";
+    return request<{ group: GroupInfo; observations: ObservationItem[] }>(
+      `/api/groups/${slug}${query}`,
       {},
       token
     );

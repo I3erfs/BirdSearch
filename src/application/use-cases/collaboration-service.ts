@@ -17,6 +17,7 @@ import {
 import type {
   ActorContext,
   ModerationOutcome,
+  ModerationStatus,
   Notification,
   ReportTargetType,
   Suggestion,
@@ -80,7 +81,6 @@ export class CollaborationService {
         data: {
           id: suggestion.id,
           observationId: suggestion.observationId,
-          tenantId: suggestion.tenantId,
           authorId: suggestion.authorId,
           scientificName: suggestion.scientificName,
           commonName: suggestion.commonName ?? null,
@@ -97,7 +97,6 @@ export class CollaborationService {
         await tx.notification.create({
           data: {
             id: notification.id,
-            tenantId: notification.tenantId,
             recipientId: notification.recipientId,
             type: notification.type,
             referenceId: notification.referenceId,
@@ -212,9 +211,8 @@ export class CollaborationService {
       targetType,
       target: {
         id: targetRow.id,
-        tenantId: targetRow.tenantId,
         authorId: targetRow.authorId,
-        moderationStatus: targetRow.moderationStatus,
+        moderationStatus: targetRow.moderationStatus as ModerationStatus,
       },
       actor,
       reason,
@@ -224,7 +222,7 @@ export class CollaborationService {
 
     const totalReports = existingRows.length + 1;
     const outcome = evaluateModerationStatus(
-      targetRow.moderationStatus,
+      targetRow.moderationStatus as ModerationStatus,
       totalReports
     );
 
@@ -232,7 +230,6 @@ export class CollaborationService {
       await tx.report.create({
         data: {
           id: newReport.id,
-          tenantId: newReport.tenantId,
           targetType: newReport.targetType,
           targetId: newReport.targetId,
           reporterId: newReport.reporterId,
@@ -256,7 +253,6 @@ export class CollaborationService {
 
         const notification = notifyContentAutoHidden({
           id: randomUUID(),
-          tenantId: targetRow.tenantId,
           recipientId: targetRow.authorId,
           targetType,
           targetId,
@@ -266,7 +262,6 @@ export class CollaborationService {
         await tx.notification.create({
           data: {
             id: notification.id,
-            tenantId: notification.tenantId,
             recipientId: notification.recipientId,
             type: notification.type,
             referenceId: notification.referenceId,
@@ -283,10 +278,7 @@ export class CollaborationService {
 
   async listNotifications(actor: ActorContext): Promise<Notification[]> {
     const rows = await this.prisma.notification.findMany({
-      where: {
-        tenantId: actor.tenantId,
-        recipientId: actor.userId,
-      },
+      where: { recipientId: actor.userId },
       orderBy: { createdAt: "desc" },
     });
 

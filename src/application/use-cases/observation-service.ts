@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import {
   acceptSuggestionOnObservation,
-  assertSameTenant,
   createObservation,
   nameObservationManually,
   reopenObservationIdentification,
@@ -28,6 +27,7 @@ import { ApplicationError } from "../errors.ts";
 
 export interface PublishObservationCommand {
   readonly actor: ActorContext;
+  readonly groupId?: string | null;
   readonly location: string;
   readonly notes?: string;
   readonly observedAt: string;
@@ -47,6 +47,14 @@ export interface ObservationDetailsResult {
   readonly rankedSuggestions: readonly Suggestion[];
 }
 
+export interface GroupOverview {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly description: string;
+  readonly observationCount: number;
+}
+
 export class ObservationService {
   private readonly prisma: PrismaClient;
 
@@ -54,15 +62,122 @@ export class ObservationService {
     this.prisma = prisma;
   }
 
+  async listGroups(): Promise<GroupOverview[]> {
+    const groups = await this.prisma.group.findMany({
+      orderBy: { name: "asc" },
+      include: {
+        _count: {
+          select: {
+            observations: {
+              where: { moderationStatus: { in: ["ATIVO", "RESTAURADO"] } },
+            },
+          },
+        },
+      },
+    });
+
+    return groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      slug: g.slug,
+      description: g.description,
+      observationCount: g._count.observations,
+    }));
+  }
+
+  async createGroup(input: {
+    name: string;
+    slug?: string;
+    description?: string;
+  }): Promise<GroupOverview> {
+    const name = input.name.trim();
+    if (!name) {
+      throw new ApplicationError("NOT_FOUND", "Informe o nome do grupo.");
+    }
+
+    const baseSlug = (input.slug?.trim() || name)
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+    const created = await this.prisma.group.create({
+      data: {
+        id: randomUUID(),
+        name,
+        slug: baseSlug || randomUUID().slice(0, 8),
+        description: input.description?.trim() ?? "",
+      },
+    });
+
+    return {
+      id: created.id,
+      name: created.name,
+      slug: created.slug,
+      description: created.description,
+      observationCount: 0,
+    };
+  }
+
+  async getGroupPage(
+    slug: string,
+    statusFilter?: IdentificationStatus
+  ): Promise<{ group: GroupOverview; observations: Observation[] }> {
+    const group = await this.prisma.group.findUnique({
+      where: { slug },
+      include: {
+        _count: {
+          select: {
+            observations: {
+              where: { moderationStatus: { in: ["ATIVO", "RESTAURADO"] } },
+            },
+          },
+        },
+      },
+    });
+
+    if (!group) {
+      throw new ApplicationError("NOT_FOUND", "Grupo não encontrado.");
+    }
+
+    const observations = await this.listFeed({
+      groupId: group.id,
+      ...(statusFilter ? { statusFilter } : {}),
+    });
+
+    return {
+      group: {
+        id: group.id,
+        name: group.name,
+        slug: group.slug,
+        description: group.description,
+        observationCount: group._count.observations,
+      },
+      observations,
+    };
+  }
+
   async publishObservation(
     command: PublishObservationCommand
   ): Promise<Observation> {
+    const groupId = command.groupId?.trim() || null;
+
+    if (groupId) {
+      const groupExists = await this.prisma.group.findUnique({
+        where: { id: groupId },
+      });
+      if (!groupExists) {
+        throw new ApplicationError("NOT_FOUND", "Grupo selecionado não existe.");
+      }
+    }
+
     const now = new Date().toISOString();
     const obsId = randomUUID();
 
     const domainObs = createObservation({
       id: obsId,
-      tenantId: command.actor.tenantId,
+      groupId,
       authorId: command.actor.userId,
       location: command.location,
       ...(command.notes !== undefined ? { notes: command.notes } : {}),
@@ -82,7 +197,7 @@ export class ObservationService {
     const saved = await this.prisma.observation.create({
       data: {
         id: domainObs.id,
-        tenantId: domainObs.tenantId,
+        groupId: domainObs.groupId,
         authorId: domainObs.authorId,
         location: domainObs.location,
         notes: domainObs.notes,
@@ -106,37 +221,37 @@ export class ObservationService {
           })),
         },
       },
-      include: { media: true },
+      include: { media: true, group: true },
     });
 
     return mapObservationToDomain(saved);
   }
 
-  async listFeed(
-    tenantId: string,
-    statusFilter?: IdentificationStatus
-  ): Promise<Observation[]> {
+  async listFeed(filters?: {
+    groupId?: string;
+    statusFilter?: IdentificationStatus;
+  }): Promise<Observation[]> {
     const rows = await this.prisma.observation.findMany({
       where: {
-        tenantId,
-        moderationStatus: "ATIVO",
-        ...(statusFilter ? { identificationStatus: statusFilter } : {}),
+        moderationStatus: { in: ["ATIVO", "RESTAURADO"] },
+        ...(filters?.groupId ? { groupId: filters.groupId } : {}),
+        ...(filters?.statusFilter
+          ? { identificationStatus: filters.statusFilter }
+          : {}),
       },
-      include: { media: true },
+      include: { media: true, group: true },
       orderBy: { createdAt: "desc" },
     });
 
     return rows.map(mapObservationToDomain);
   }
 
-  async getDetails(
-    observationId: string,
-    actor: ActorContext
-  ): Promise<ObservationDetailsResult> {
+  async getDetails(observationId: string): Promise<ObservationDetailsResult> {
     const row = await this.prisma.observation.findUnique({
       where: { id: observationId },
       include: {
         media: true,
+        group: true,
         suggestions: {
           include: { upvotes: true },
         },
@@ -146,8 +261,6 @@ export class ObservationService {
     if (!row) {
       throw new ApplicationError("NOT_FOUND", "Observação não encontrada.");
     }
-
-    assertSameTenant(actor.tenantId, row.tenantId);
 
     const observation = mapObservationToDomain(row);
     const domainSuggestions = row.suggestions.map(mapSuggestionToDomain);
@@ -165,7 +278,11 @@ export class ObservationService {
   ): Promise<Observation> {
     const row = await this.prisma.observation.findUnique({
       where: { id: observationId },
-      include: { media: true, suggestions: { include: { upvotes: true } } },
+      include: {
+        media: true,
+        group: true,
+        suggestions: { include: { upvotes: true } },
+      },
     });
 
     if (!row) {
@@ -210,7 +327,7 @@ export class ObservationService {
             : null,
           updatedAt: new Date(now),
         },
-        include: { media: true },
+        include: { media: true, group: true },
       });
     });
 
@@ -224,7 +341,11 @@ export class ObservationService {
   ): Promise<Observation> {
     const obsRow = await this.prisma.observation.findUnique({
       where: { id: observationId },
-      include: { media: true, suggestions: { include: { upvotes: true } } },
+      include: {
+        media: true,
+        group: true,
+        suggestions: { include: { upvotes: true } },
+      },
     });
 
     if (!obsRow) {
@@ -279,7 +400,6 @@ export class ObservationService {
         await tx.notification.create({
           data: {
             id: notification.id,
-            tenantId: notification.tenantId,
             recipientId: notification.recipientId,
             type: notification.type,
             referenceId: notification.referenceId,
@@ -303,7 +423,7 @@ export class ObservationService {
             : null,
           updatedAt: new Date(now),
         },
-        include: { media: true },
+        include: { media: true, group: true },
       });
     });
 
@@ -316,7 +436,11 @@ export class ObservationService {
   ): Promise<Observation> {
     const obsRow = await this.prisma.observation.findUnique({
       where: { id: observationId },
-      include: { media: true, suggestions: { include: { upvotes: true } } },
+      include: {
+        media: true,
+        group: true,
+        suggestions: { include: { upvotes: true } },
+      },
     });
 
     if (!obsRow) {
@@ -354,7 +478,7 @@ export class ObservationService {
           identifiedAt: null,
           updatedAt: new Date(now),
         },
-        include: { media: true },
+        include: { media: true, group: true },
       });
     });
 

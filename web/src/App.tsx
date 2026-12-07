@@ -1,33 +1,38 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   api,
+  type GroupInfo,
   type NotificationItem,
   type ObservationItem,
   type SuggestionItem,
-  type TenantInfo,
   type UserInfo,
 } from "./api";
 
 const SEED_ACCOUNTS = [
-  { label: "Bernardo (Moderador SP)", email: "bernardo@birdsearch.local" },
-  { label: "Clara (Membro SP)", email: "clara@birdsearch.local" },
-  { label: "Rafael (Membro SP)", email: "rafael@birdsearch.local" },
-  { label: "Lucas (Serra dos Órgãos RJ)", email: "lucas@birdsearch.local" },
+  { label: "Bernardo (Moderador)", email: "bernardo@birdsearch.local" },
+  { label: "Clara", email: "clara@birdsearch.local" },
+  { label: "Rafael", email: "rafael@birdsearch.local" },
+  { label: "Lucas", email: "lucas@birdsearch.local" },
 ];
 
 export function App() {
   const [token, setToken] = useState<string>(() => localStorage.getItem("bs_token") ?? "");
   const [user, setUser] = useState<UserInfo | null>(null);
-  const [tenant, setTenant] = useState<TenantInfo | null>(null);
 
   const [email, setEmail] = useState("bernardo@birdsearch.local");
   const [password, setPassword] = useState("bird1234");
 
-  const [tab, setTab] = useState<"FEED" | "NEW" | "NOTIFICATIONS">("FEED");
+  const [tab, setTab] = useState<"FEED" | "GROUPS" | "NEW" | "NOTIFICATIONS">("FEED");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "DESCONHECIDO" | "NOMEADO">("ALL");
   const [observations, setObservations] = useState<ObservationItem[]>([]);
+  const [groups, setGroups] = useState<GroupInfo[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
+  // Página exclusiva de um Grupo (estilo Subreddit)
+  const [activeGroup, setActiveGroup] = useState<GroupInfo | null>(null);
+  const [groupObservations, setGroupObservations] = useState<ObservationItem[]>([]);
+
+  // Detalhe de uma observação
   const [selectedObs, setSelectedObs] = useState<ObservationItem | null>(null);
   const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
 
@@ -35,11 +40,16 @@ export function App() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Formulário Nova Observação
+  const [targetGroupId, setTargetGroupId] = useState<string>("");
   const [location, setLocation] = useState("");
   const [notes, setNotes] = useState("");
   const [newScientific, setNewScientific] = useState("");
   const [newCommon, setNewCommon] = useState("");
   const [files, setFiles] = useState<FileList | null>(null);
+
+  // Formulário Novo Grupo
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupDesc, setNewGroupDesc] = useState("");
 
   // Formulário Sugestão / Identificação
   const [sugScientific, setSugScientific] = useState("");
@@ -54,7 +64,6 @@ export function App() {
       .me(token)
       .then((data) => {
         setUser(data.user);
-        setTenant(data.tenant);
       })
       .catch(() => {
         localStorage.removeItem("bs_token");
@@ -64,11 +73,15 @@ export function App() {
 
   useEffect(() => {
     if (!token || !user) return;
-    loadFeed();
+    loadGeneralFeed();
+    loadGroups();
     loadNotifications();
+    if (activeGroup) {
+      openGroupPage(activeGroup.slug);
+    }
   }, [token, user, statusFilter]);
 
-  async function loadFeed() {
+  async function loadGeneralFeed() {
     try {
       const filter = statusFilter === "ALL" ? undefined : statusFilter;
       const res = await api.listObservations(token, filter);
@@ -78,12 +91,52 @@ export function App() {
     }
   }
 
+  async function loadGroups() {
+    try {
+      const res = await api.listGroups(token);
+      setGroups(res.groups);
+    } catch {
+      // silencioso
+    }
+  }
+
   async function loadNotifications() {
     try {
       const res = await api.listNotifications(token);
       setNotifications(res.notifications);
     } catch {
-      // ignora erro silencioso de contagem
+      // silencioso
+    }
+  }
+
+  async function openGroupPage(slug: string) {
+    setError(null);
+    setSelectedObs(null);
+    try {
+      const filter = statusFilter === "ALL" ? undefined : statusFilter;
+      const page = await api.getGroupPage(token, slug, filter);
+      setActiveGroup(page.group);
+      setGroupObservations(page.observations);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao abrir grupo.");
+    }
+  }
+
+  async function handleCreateGroup(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const res = await api.createGroup(token, {
+        name: newGroupName,
+        description: newGroupDesc,
+      });
+      setNewGroupName("");
+      setNewGroupDesc("");
+      setFeedback(`Grupo g/${res.group.slug} criado!`);
+      await loadGroups();
+      await openGroupPage(res.group.slug);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao criar grupo.");
     }
   }
 
@@ -95,8 +148,8 @@ export function App() {
       localStorage.setItem("bs_token", res.token);
       setToken(res.token);
       setUser(res.user);
-      setTenant(res.tenant);
       setSelectedObs(null);
+      setActiveGroup(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falha no login.");
     }
@@ -106,8 +159,8 @@ export function App() {
     localStorage.removeItem("bs_token");
     setToken("");
     setUser(null);
-    setTenant(null);
     setSelectedObs(null);
+    setActiveGroup(null);
   }
 
   async function openObservation(id: string) {
@@ -128,6 +181,7 @@ export function App() {
     setFeedback(null);
 
     const formData = new FormData();
+    if (targetGroupId) formData.append("groupId", targetGroupId);
     formData.append("location", location);
     formData.append("notes", notes);
     formData.append("observedAt", new Date().toISOString());
@@ -140,15 +194,22 @@ export function App() {
     }
 
     try {
-      await api.createObservation(token, formData);
+      const created = await api.createObservation(token, formData);
       setLocation("");
       setNotes("");
       setNewScientific("");
       setNewCommon("");
       setFiles(null);
-      setFeedback("Observação publicada na comunidade!");
-      setTab("FEED");
-      await loadFeed();
+      setFeedback("Observação publicada!");
+      await loadGeneralFeed();
+      await loadGroups();
+
+      if (created.observation.group) {
+        await openGroupPage(created.observation.group.slug);
+      } else {
+        setActiveGroup(null);
+        setTab("FEED");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao publicar.");
     }
@@ -193,7 +254,8 @@ export function App() {
       await api.acceptSuggestion(token, selectedObs.id, suggestionId);
       setFeedback("Identificação oficial definida!");
       await openObservation(selectedObs.id);
-      await loadFeed();
+      await loadGeneralFeed();
+      if (activeGroup) await openGroupPage(activeGroup.slug);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao aceitar sugestão.");
     }
@@ -212,7 +274,8 @@ export function App() {
       setManualCommon("");
       setFeedback("Espécie atualizada pelo autor.");
       await openObservation(selectedObs.id);
-      await loadFeed();
+      await loadGeneralFeed();
+      if (activeGroup) await openGroupPage(activeGroup.slug);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao identificar.");
     }
@@ -225,7 +288,8 @@ export function App() {
       await api.reopenObservation(token, selectedObs.id);
       setFeedback("Observação reaberta para novas sugestões.");
       await openObservation(selectedObs.id);
-      await loadFeed();
+      await loadGeneralFeed();
+      if (activeGroup) await openGroupPage(activeGroup.slug);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao reabrir.");
     }
@@ -244,7 +308,8 @@ export function App() {
       );
       if (targetType === "OBSERVATION") {
         setSelectedObs(null);
-        await loadFeed();
+        await loadGeneralFeed();
+        if (activeGroup) await openGroupPage(activeGroup.slug);
       } else if (selectedObs) {
         await openObservation(selectedObs.id);
       }
@@ -262,12 +327,66 @@ export function App() {
     }
   }
 
-  if (!token || !user || !tenant) {
+  function renderObservationCard(obs: ObservationItem) {
+    return (
+      <div key={obs.id} className="card">
+        {obs.media[0]?.type === "FOTO" && (
+          <img
+            src={obs.media[0].url}
+            alt={obs.location}
+            className="media-preview"
+          />
+        )}
+        <div style={{ marginTop: "0.75rem" }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <span
+              className={`badge ${
+                obs.identificationStatus === "NOMEADO" ? "badge-named" : "badge-unknown"
+              }`}
+            >
+              {obs.identificationStatus}
+            </span>
+
+            {obs.group ? (
+              <button
+                type="button"
+                className="group-pill"
+                onClick={() => openGroupPage(obs.group!.slug)}
+              >
+                g/{obs.group.slug}
+              </button>
+            ) : (
+              <span className="group-pill group-pill-general">Feed Geral</span>
+            )}
+          </div>
+
+          <h3 style={{ margin: "0.5rem 0 0.25rem" }}>
+            {obs.species ? obs.species.scientificName : "Ave não identificada"}
+          </h3>
+          {obs.species?.commonName && (
+            <p className="muted" style={{ margin: 0 }}>
+              {obs.species.commonName}
+            </p>
+          )}
+          <p className="muted">{obs.location}</p>
+          <button
+            className="primary"
+            style={{ width: "100%" }}
+            onClick={() => openObservation(obs.id)}
+          >
+            Abrir e Colaborar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!token || !user) {
     return (
       <div className="container" style={{ maxWidth: 460, marginTop: "4rem" }}>
         <div className="card">
           <h2>BirdSearch</h2>
-          <p className="muted">Identificação colaborativa de aves por comunidade</p>
+          <p className="muted">Identificação colaborativa de aves</p>
           {error && <div className="error-banner">{error}</div>}
           <form onSubmit={handleLogin}>
             <label>E-mail</label>
@@ -286,7 +405,7 @@ export function App() {
 
           <hr style={{ margin: "1.25rem 0", border: "none", borderTop: "1px solid var(--border)" }} />
           <p className="muted" style={{ marginBottom: "0.5rem" }}>
-            Contas iniciais do seed (senha: <strong>bird1234</strong>):
+            Contas iniciais (senha: <strong>bird1234</strong>):
           </p>
           <div className="row">
             {SEED_ACCOUNTS.map((acc) => (
@@ -313,17 +432,53 @@ export function App() {
     <>
       <header className="topbar">
         <div className="row">
-          <h1>BirdSearch</h1>
-          <span className="tenant-badge">{tenant.name}</span>
+          <h1
+            style={{ cursor: "pointer" }}
+            onClick={() => {
+              setSelectedObs(null);
+              setActiveGroup(null);
+              setTab("FEED");
+            }}
+          >
+            BirdSearch
+          </h1>
         </div>
         <div className="row">
-          <button onClick={() => { setSelectedObs(null); setTab("FEED"); }}>
-            Feed
+          <button
+            onClick={() => {
+              setSelectedObs(null);
+              setActiveGroup(null);
+              setTab("FEED");
+            }}
+          >
+            Feed Geral
           </button>
-          <button onClick={() => { setSelectedObs(null); setTab("NEW"); }}>
+          <button
+            onClick={() => {
+              setSelectedObs(null);
+              setActiveGroup(null);
+              setTab("GROUPS");
+            }}
+          >
+            Grupos ({groups.length})
+          </button>
+          <button
+            onClick={() => {
+              setSelectedObs(null);
+              setTargetGroupId(activeGroup ? activeGroup.id : "");
+              setActiveGroup(null);
+              setTab("NEW");
+            }}
+          >
             + Nova Observação
           </button>
-          <button onClick={() => { setSelectedObs(null); setTab("NOTIFICATIONS"); }}>
+          <button
+            onClick={() => {
+              setSelectedObs(null);
+              setActiveGroup(null);
+              setTab("NOTIFICATIONS");
+            }}
+          >
             Notificações ({unreadCount})
           </button>
           <span style={{ fontSize: "0.9rem" }}>{user.name}</span>
@@ -338,7 +493,7 @@ export function App() {
         {selectedObs ? (
           <div className="card">
             <div className="row" style={{ justifyContent: "space-between", marginBottom: "1rem" }}>
-              <button onClick={() => setSelectedObs(null)}>← Voltar ao Feed</button>
+              <button onClick={() => setSelectedObs(null)}>← Voltar</button>
               {selectedObs.authorId !== user.id && (
                 <button
                   className="danger"
@@ -363,13 +518,26 @@ export function App() {
             )}
 
             <div style={{ marginTop: "1rem" }}>
-              <span
-                className={`badge ${
-                  selectedObs.identificationStatus === "NOMEADO" ? "badge-named" : "badge-unknown"
-                }`}
-              >
-                {selectedObs.identificationStatus}
-              </span>
+              <div className="row">
+                <span
+                  className={`badge ${
+                    selectedObs.identificationStatus === "NOMEADO" ? "badge-named" : "badge-unknown"
+                  }`}
+                >
+                  {selectedObs.identificationStatus}
+                </span>
+                {selectedObs.group ? (
+                  <button
+                    type="button"
+                    className="group-pill"
+                    onClick={() => openGroupPage(selectedObs.group!.slug)}
+                  >
+                    g/{selectedObs.group.slug} — {selectedObs.group.name}
+                  </button>
+                ) : (
+                  <span className="group-pill group-pill-general">Feed Geral</span>
+                )}
+              </div>
               <h2>
                 {selectedObs.species
                   ? `${selectedObs.species.scientificName}${
@@ -488,10 +656,133 @@ export function App() {
               </form>
             </div>
           </div>
+        ) : activeGroup ? (
+          <>
+            <div className="group-banner">
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <div>
+                  <span style={{ opacity: 0.85, fontSize: "0.9rem" }}>
+                    g/{activeGroup.slug}
+                  </span>
+                  <h2 style={{ margin: "0.25rem 0 0.5rem" }}>{activeGroup.name}</h2>
+                  <p style={{ margin: 0, opacity: 0.92 }}>{activeGroup.description}</p>
+                </div>
+                <div className="row">
+                  <button
+                    onClick={() => {
+                      setTargetGroupId(activeGroup.id);
+                      setActiveGroup(null);
+                      setTab("NEW");
+                    }}
+                  >
+                    + Postar neste Grupo
+                  </button>
+                  <button
+                    onClick={() => {
+                      setActiveGroup(null);
+                      setTab("FEED");
+                    }}
+                  >
+                    ← Feed Geral
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="row" style={{ marginBottom: "1rem" }}>
+              <button
+                className={statusFilter === "ALL" ? "primary" : ""}
+                onClick={() => setStatusFilter("ALL")}
+              >
+                Todas do Grupo
+              </button>
+              <button
+                className={statusFilter === "DESCONHECIDO" ? "primary" : ""}
+                onClick={() => setStatusFilter("DESCONHECIDO")}
+              >
+                Aguardando Identificação
+              </button>
+              <button
+                className={statusFilter === "NOMEADO" ? "primary" : ""}
+                onClick={() => setStatusFilter("NOMEADO")}
+              >
+                Identificadas
+              </button>
+            </div>
+
+            {groupObservations.length === 0 ? (
+              <div className="card">
+                <p className="muted">Nenhuma observação publicada neste grupo ainda.</p>
+              </div>
+            ) : (
+              <div className="grid-feed">
+                {groupObservations.map(renderObservationCard)}
+              </div>
+            )}
+          </>
+        ) : tab === "GROUPS" ? (
+          <>
+            <h2>Grupos da Comunidade</h2>
+            <div className="grid-feed" style={{ marginBottom: "1.5rem" }}>
+              {groups.map((g) => (
+                <div key={g.id} className="card">
+                  <span className="group-pill">g/{g.slug}</span>
+                  <h3 style={{ margin: "0.5rem 0 0.35rem" }}>{g.name}</h3>
+                  <p className="muted">{g.description || "Sem descrição."}</p>
+                  <p style={{ fontSize: "0.85rem" }}>
+                    <strong>{g.observationCount}</strong> observações publicadas
+                  </p>
+                  <button
+                    className="primary"
+                    style={{ width: "100%" }}
+                    onClick={() => openGroupPage(g.slug)}
+                  >
+                    Abrir Página do Grupo
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="card" style={{ maxWidth: 560 }}>
+              <h3>Criar Novo Grupo</h3>
+              <form onSubmit={handleCreateGroup}>
+                <label>Nome do Grupo</label>
+                <input
+                  placeholder="Ex: Aves do Cerrado Paulista"
+                  value={newGroupName}
+                  onChange={(e) => setNewGroupName(e.target.value)}
+                  required
+                />
+                <label>Descrição</label>
+                <textarea
+                  rows={2}
+                  placeholder="Foco regional ou temático do grupo"
+                  value={newGroupDesc}
+                  onChange={(e) => setNewGroupDesc(e.target.value)}
+                />
+                <button type="submit" className="primary">
+                  Criar Grupo
+                </button>
+              </form>
+            </div>
+          </>
         ) : tab === "NEW" ? (
           <div className="card" style={{ maxWidth: 620 }}>
             <h2>Registrar Novo Avistamento</h2>
             <form onSubmit={handleCreateObservation}>
+              <label>Onde publicar?</label>
+              <select
+                value={targetGroupId}
+                onChange={(e) => setTargetGroupId(e.target.value)}
+              >
+                <option value="">Feed Geral (Público para toda a comunidade)</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    Grupo: g/{g.slug} — {g.name}
+                  </option>
+                ))}
+              </select>
+
               <label>Fotos ou Áudios (obrigatório)</label>
               <input
                 type="file"
@@ -564,7 +855,7 @@ export function App() {
                 className={statusFilter === "ALL" ? "primary" : ""}
                 onClick={() => setStatusFilter("ALL")}
               >
-                Todas
+                Todas (Feed Geral)
               </button>
               <button
                 className={statusFilter === "DESCONHECIDO" ? "primary" : ""}
@@ -581,42 +872,7 @@ export function App() {
             </div>
 
             <div className="grid-feed">
-              {observations.map((obs) => (
-                <div key={obs.id} className="card">
-                  {obs.media[0]?.type === "FOTO" && (
-                    <img
-                      src={obs.media[0].url}
-                      alt={obs.location}
-                      className="media-preview"
-                    />
-                  )}
-                  <div style={{ marginTop: "0.75rem" }}>
-                    <span
-                      className={`badge ${
-                        obs.identificationStatus === "NOMEADO" ? "badge-named" : "badge-unknown"
-                      }`}
-                    >
-                      {obs.identificationStatus}
-                    </span>
-                    <h3 style={{ margin: "0.5rem 0 0.25rem" }}>
-                      {obs.species ? obs.species.scientificName : "Ave não identificada"}
-                    </h3>
-                    {obs.species?.commonName && (
-                      <p className="muted" style={{ margin: 0 }}>
-                        {obs.species.commonName}
-                      </p>
-                    )}
-                    <p className="muted">{obs.location}</p>
-                    <button
-                      className="primary"
-                      style={{ width: "100%" }}
-                      onClick={() => openObservation(obs.id)}
-                    >
-                      Abrir e Colaborar
-                    </button>
-                  </div>
-                </div>
-              ))}
+              {observations.map(renderObservationCard)}
             </div>
           </>
         )}
