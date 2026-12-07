@@ -3,14 +3,15 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-"scripts": {
-  "dev": "node --watch --env-file=.env src/server.ts",
-  "start": "node --env-file=.env src/server.ts",
-  "db:seed": "node --env-file=.env prisma/seed.ts",
-  "typecheck": "tsc --noEmit",
-  "test": "node --test",
-  "check": "npm run typecheck && npm test"
-},
+  "scripts": {
+    "dev": "node --watch --env-file=.env src/server.ts",
+    "dev:web": "npm --prefix web run dev",
+    "start": "node --env-file=.env src/server.ts",
+    "db:seed": "node --env-file=.env prisma/seed.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test",
+    "check": "npm run typecheck && npm test"
+  },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/multer": "^2.3.0",
@@ -22,5 +23,22 @@
     "@prisma/client": "^6.19.3",
     "express": "^5.3.0",
     "multer": "^2.5.0"
-  }
+  },
+  "description": "Plataforma colaborativa de registro e identificação de aves desenvolvida em TypeScript, Node.js, Prisma (SQLite) e React.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/I3erfs/BirdSearch.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/I3erfs/BirdSearch/issues"
+  },
+  "homepage": "https://github.com/I3erfs/BirdSearch#readme"
 }

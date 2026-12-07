@@ -1,9 +1,11 @@
 node_modules/
+web/node_modules/
 .env
 prisma/*.db
 prisma/*.db-journal
 prisma/*.db-wal
 prisma/*.db-shm
 dist/
+web/dist/
 uploads/*
 !uploads/.gitkeep
