@@ -63,7 +63,12 @@ describe("Domínio de Moderação e Notificações", () => {
   it("oculta automaticamente ao atingir 3 denúncias e notifica o autor", () => {
     const outcome = evaluateModerationStatus("ATIVO", 3);
     assert.equal(outcome.autoHidden, true);
-    assert.
+    assert.equal(outcome.moderationStatus, "OCULTO_POR_DENUNCIA");
+    assert.equal(
+      applyModeratorDecision(outcome.moderationStatus, "RESTAURAR"),
+      "RESTAURADO"
+    );
+
     const notif = notifyContentAutoHidden({
       id: "n-1",
       recipientId: "user-autor",
@@ -76,3 +81,6 @@ describe("Domínio de Moderação e Notificações", () => {
       { userId: "user-autor" },
       "2026-12-07T07:10:00Z"
     );
+    assert.equal(read.readAt, "2026-12-07T07:10:00Z");
+  });
+});
