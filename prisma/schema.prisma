@@ -1,0 +1,169 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum IdentificationStatus {
+  DESCONHECIDO
+  NOMEADO
+}
+
+enum ModerationStatus {
+  ATIVO
+  OCULTO_POR_DENUNCIA
+  REMOVIDO
+}
+
+enum MediaType {
+  FOTO
+  AUDIO
+}
+
+enum SuggestionStatus {
+  PENDENTE
+  ACEITA
+}
+
+enum ReportTargetType {
+  OBSERVATION
+  SUGGESTION
+}
+
+enum NotificationType {
+  NOVA_SUGESTAO
+  SUGESTAO_ACEITA
+  CONTEUDO_OCULTO
+}
+
+model Tenant {
+  id            String         @id @default(uuid())
+  name          String
+  slug          String         @unique
+  createdAt     DateTime       @default(now())
+  users         User[]
+  observations  Observation[]
+  suggestions   Suggestion[]
+  reports       Report[]
+  notifications Notification[]
+}
+
+model User {
+  id            String             @id @default(uuid())
+  tenantId      String
+  name          String
+  email         String             @unique
+  passwordHash  String
+  role          String             @default("MEMBRO")
+  createdAt     DateTime           @default(now())
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  observations  Observation[]
+  suggestions   Suggestion[]
+  upvotes       SuggestionUpvote[]
+  reports       Report[]
+  notifications Notification[]
+
+  @@index([tenantId])
+}
+
+model Observation {
+  id                   String               @id @default(uuid())
+  tenantId             String
+  authorId             String
+  location             String
+  notes                String               @default("")
+  observedAt           DateTime
+  identificationStatus IdentificationStatus @default(DESCONHECIDO)
+  scientificName       String?
+  commonName           String?
+  identificationSource String?
+  acceptedSuggestionId String?              @unique
+  identifiedAt         DateTime?
+  moderationStatus     ModerationStatus     @default(ATIVO)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  tenant               Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  author               User                 @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  media                MediaAttachment[]
+  suggestions          Suggestion[]
+
+  @@index([tenantId, moderationStatus, identificationStatus])
+  @@index([tenantId, createdAt])
+}
+
+model MediaAttachment {
+  id            String      @id @default(uuid())
+  observationId String
+  type          MediaType
+  url           String
+  mimeType      String
+  createdAt     DateTime    @default(now())
+  observation   Observation @relation(fields: [observationId], references: [id], onDelete: Cascade)
+
+  @@index([observationId])
+}
+
+model Suggestion {
+  id               String             @id @default(uuid())
+  observationId    String
+  tenantId         String
+  authorId         String
+  scientificName   String
+  commonName       String?
+  rationale        String
+  status           SuggestionStatus   @default(PENDENTE)
+  moderationStatus ModerationStatus   @default(ATIVO)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  observation      Observation        @relation(fields: [observationId], references: [id], onDelete: Cascade)
+  tenant           Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  author           User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  upvotes          SuggestionUpvote[]
+
+  @@index([observationId, moderationStatus])
+  @@index([tenantId])
+}
+
+model SuggestionUpvote {
+  id           String     @id @default(uuid())
+  suggestionId String
+  userId       String
+  createdAt    DateTime   @default(now())
+  suggestion   Suggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([suggestionId, userId])
+}
+
+model Report {
+  id         String           @id @default(uuid())
+  tenantId   String
+  targetType ReportTargetType
+  targetId   String
+  reporterId String
+  reason     String
+  createdAt  DateTime         @default(now())
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  reporter   User             @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([targetType, targetId, reporterId])
+  @@index([tenantId, targetType, targetId])
+}
+
+model Notification {
+  id          String           @id @default(uuid())
+  tenantId    String
+  recipientId String
+  type        NotificationType
+  referenceId String
+  message     String
+  readAt      DateTime?
+  createdAt   DateTime         @default(now())
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recipient   User             @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, recipientId, readAt])
+}

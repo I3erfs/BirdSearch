@@ -6,3 +6,5 @@ prisma/*.db-wal
 prisma/*.db-shm
 uploads/
 dist/
+
+/src/generated/prisma
